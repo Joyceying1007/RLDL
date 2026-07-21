@@ -36,7 +36,7 @@ import models.util.misc as misc
 from models.util.datasets import build_dataset
 from models.util.pos_embed import interpolate_pos_embed
 from models.util.misc import NativeScalerWithGradNormCount as NativeScaler
-from models.utils.ranking_loss import batchwise_ranking_regularizer
+from models.util.ranking_loss import batchwise_ranking_regularizer
 from data_proc.snapshot_dataset import Retinal_Dataset
 
 from models.mae_vit_retinal import RegModel
