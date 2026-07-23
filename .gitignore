@@ -12,3 +12,6 @@ runs/
 results/
 *.pth
 *.pt
+eid_age.csv
+output_dir/
+data/*.csv

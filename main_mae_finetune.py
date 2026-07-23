@@ -146,7 +146,8 @@ def get_args_parser():
     parser.add_argument('--csv-file', default='data/mixed_data_final_png.csv', help='path to csv file')
 
     parser.add_argument('--age-bin', type=int, default=10, help='age bin size')
-    parser.add_argument('--backbone', default='vit-base-imagenet', help='core cnn model')
+    parser.add_argument('--ablation', default='', type=str, help='ablation mode: base, ordinal, align, or empty for full loss')
+    parser.add_argument('--backbone', default='vit_base_patch16_224', help='core cnn model')
     parser.add_argument('--dropout', type=float, default=0.2, help='dropout')
     parser.add_argument('--lambda1', type=float, default=0.2, help='coefficient for mean loss')
     parser.add_argument('--lambda2', type=float, default=0.05, help='coefficient for var loss')
@@ -245,48 +246,103 @@ def main(args):
 
     cudnn.benchmark = True
 
+
     """step 1: setup data"""
     df = pd.read_csv(args.csv_file)
+
     if args.debug:
         print(df.head())
 
-    df_train = df[df.is_train == 1]
-    df_valid = df[df.is_train == 1]
+    df_train = df[df.split == "train"].reset_index(drop=True)
+    df_valid = df[df.split == "validation"].reset_index(drop=True)
+    df_test = df[df.split == "test"].reset_index(drop=True)
 
-    df_test = df[df.is_train == 0]
+    print(
+        "CSV split:",
+        "train images =", len(df_train),
+        "validation images =", len(df_valid),
+        "test images =", len(df_test),
+    )
 
-    dataset_test = Retinal_Dataset(df_test, size=args.input_size, is_train=False, test_mode=True, debug=args.debug)
+    print(
+        "Participants:",
+        "train =", df_train.id.nunique(),
+        "validation =", df_valid.id.nunique(),
+        "test =", df_test.id.nunique(),
+    )
 
-    dataset_train = Retinal_Dataset(df_train, size=args.input_size, is_train=True, test_mode=False, debug=args.debug)
-    dataset_val = Retinal_Dataset(df_valid, size=args.input_size, is_train=False, test_mode=False, debug=args.debug)
+    dataset_test = Retinal_Dataset(
+        df_test,
+        data_root=args.data_dir,
+        size=args.input_size,
+        is_train=False,
+        test_mode=True,
+        debug=args.debug,
+    )
+
+    dataset_train = Retinal_Dataset(
+        df_train,
+        data_root=args.data_dir,
+        size=args.input_size,
+        is_train=True,
+        test_mode=False,
+        debug=args.debug,
+    )
+
+    dataset_val = Retinal_Dataset(
+        df_valid,
+        data_root=args.data_dir,
+        size=args.input_size,
+        is_train=False,
+        test_mode=False,
+        debug=args.debug,
+    )
 
     print('Train size: {}, valid size: {}'.format(len(dataset_train), len(dataset_val)))
 
     if True:  # args.distributed:
         num_tasks = misc.get_world_size()
         global_rank = misc.get_rank()
-        sampler_train = torch.utils.data.DistributedSampler(dataset_train, num_replicas=num_tasks, rank=global_rank, shuffle=True)
+        sampler_train = torch.utils.data.DistributedSampler(
+            dataset_train,
+            num_replicas=num_tasks,
+            rank=global_rank,
+            shuffle=True,
+        )
         print("Sampler_train = %s" % str(sampler_train))
 
         if args.dist_eval:
             if len(dataset_val) % num_tasks != 0:
-                print('Warning: Enabling distributed evaluation with an eval dataset not divisible by process number. '
-                      'This will slightly alter validation results as extra duplicate entries are added to achieve '
-                      'equal num of samples per-process.')
-            sampler_val = torch.utils.data.DistributedSampler(dataset_val, num_replicas=num_tasks, rank=global_rank, shuffle=True)  # shuffle=True to reduce monitor bias
+                print(
+                    'Warning: Enabling distributed evaluation with an eval dataset not divisible by process number. '
+                    'This will slightly alter validation results as extra duplicate entries are added to achieve '
+                    'equal num of samples per-process.'
+                )
+            sampler_val = torch.utils.data.DistributedSampler(
+                dataset_val,
+                num_replicas=num_tasks,
+                rank=global_rank,
+                shuffle=True,
+            )
         else:
             sampler_val = torch.utils.data.SequentialSampler(dataset_val)
 
-        
         if args.dist_eval:
             if len(dataset_test) % num_tasks != 0:
-                print('Warning: Enabling distributed evaluation with an eval dataset not divisible by process number. '
-                      'This will slightly alter validation results as extra duplicate entries are added to achieve '
-                      'equal num of samples per-process.')
-            sampler_test = torch.utils.data.DistributedSampler(dataset_test, num_replicas=num_tasks, rank=global_rank, shuffle=True)  # shuffle=True to reduce monitor bias
+                print(
+                    'Warning: Enabling distributed evaluation with an eval dataset not divisible by process number. '
+                    'This will slightly alter validation results as extra duplicate entries are added to achieve '
+                    'equal num of samples per-process.'
+                )
+            sampler_test = torch.utils.data.DistributedSampler(
+                dataset_test,
+                num_replicas=num_tasks,
+                rank=global_rank,
+                shuffle=True,
+            )
         else:
             sampler_test = torch.utils.data.SequentialSampler(dataset_test)
-                
+
     else:
         sampler_train = torch.utils.data.RandomSampler(dataset_train)
         sampler_val = torch.utils.data.SequentialSampler(dataset_val)
@@ -337,7 +393,7 @@ def main(args):
         checkpoint_model = checkpoint['model']
     else:
         print('load ssl pretrained model!!!')
-        checkpoint = timm.create_model(args.backbone, pretrained=True)
+        checkpoint = timm.create_model(args.backbone, pretrained=not args.debug)
         checkpoint_model = checkpoint.state_dict()
 
     interpolate_pos_embed(model, checkpoint_model) 

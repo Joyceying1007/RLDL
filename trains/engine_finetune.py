@@ -81,7 +81,7 @@ def train_one_epoch(model: torch.nn.Module, criterion: dict, data_loader: Iterab
             samples, targets = mixup_fn(samples, targets)
 
         with torch.cuda.amp.autocast():
-            outputs1, outputs2, feat_, feats, loss_ordinal = model(samples)
+            outputs1, outputs2, feat_, feats = model(samples)
 
             loss_stage1 = criterion['loss_coarse'](outputs1, targets.round()) + criterion['ce_loss'](outputs1, torch.div(targets, args.age_bin, rounding_mode='floor').long())
             loss_stage2 = criterion['loss_refined'](outputs2, targets.round()) + criterion['ce_loss'](outputs2, targets.round().long())
@@ -173,7 +173,7 @@ def evaluate(args, data_loader, model, criterion, device, epoch):
 
         # compute output
         with torch.cuda.amp.autocast():
-            outputs1, outputs2, feat_, feats, loss_ordinal = model(samples)
+            outputs1, outputs2, feat_, feats = model(samples)
             loss_stage1 = criterion['loss_coarse'](outputs1, targets.round()) + criterion['ce_loss'](outputs1, torch.div(targets, args.age_bin, rounding_mode='floor').long())
             loss_stage2 = criterion['loss_refined'](outputs2, targets.round()) + criterion['ce_loss'](outputs2, targets.round().long())
             loss_ordinal = criterion['ordinal_loss'](feat_, targets.round())
@@ -249,7 +249,7 @@ def inference(args, data_loader, model, device):
         target = target.to(device, non_blocking=True)
         
         with torch.cuda.amp.autocast():
-            outputs1, outputs2, feat, feat_, _ = model(image)
+            outputs1, outputs2, feat, feat_ = model(image)
 
         age_span = torch.arange(START_AGE, END_AGE, step=args.age_bin, dtype=torch.float32).to(image.device)
         coarse_pred = (nn.Softmax(dim=1)(outputs1) * age_span).sum(1)  # N
@@ -317,7 +317,7 @@ def inference_feat(args, data_loader, model, device):
         target = target.to(device, non_blocking=True)
         
         with torch.cuda.amp.autocast():
-            outputs1, outputs2, feat, feat_, _ = model(image)
+            outputs1, outputs2, feat, feat_ = model(image)
 
         targets.extend([t.item() + 15 for t in target.cpu().detach()])
         feats.append(feat_[0].cpu().detach())

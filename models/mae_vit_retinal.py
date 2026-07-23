@@ -22,7 +22,7 @@ class CascadeHead(nn.Module):
         self.fc_0 = nn.Sequential(nn.Dropout(0.3), nn.Linear(embedding_dim, num_class))
         self.fc_1 = nn.Linear(num_class, embedding_dim //2)
 
-        self.ca_blocks = Block(dim=embedding_dim, num_heads=6, drop=0.2)
+        self.ca_blocks = Block(dim=embedding_dim, num_heads=6, proj_drop=0.2)
         self.age_prototypes = torch.nn.Parameter(torch.randn(num_class, embedding_dim))
 
         self.fc_2 = nn.Sequential(nn.Linear(embedding_dim + embedding_dim // 2, embedding_dim), nn.ReLU())

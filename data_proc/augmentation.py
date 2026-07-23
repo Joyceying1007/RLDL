@@ -3,6 +3,7 @@ import PIL
 import torch
 import numpy as np
 import PIL.Image as Image
+import PIL.ImageOps as ImageOps
 import albumentations as A
 import torchvision.transforms as transforms
 from _collections import OrderedDict
@@ -57,18 +58,11 @@ class RandomCLAHE(torch.nn.Module):
         self.clahe = cv2.createCLAHE(clipLimit=clipLimit, tileGridSize=tileGridSize)
         self.p = p
     def __call__(self, image):
-        img = np.array(image)
-        img_1 = self.clahe.apply(img[:, :, 0]) * 1
-        img_2 = self.clahe.apply(img[:, :, 1]) * 1
-        img_3 = self.clahe.apply(img[:, :, 2]) * 1
+        # OpenCV CLAHE is not compatible with the current NumPy/OpenCV build on this server.
+        # PIL equalization keeps this augmentation optional and avoids breaking DataLoader workers.
         if np.random.rand() < self.p:
-            image = cv2.merge([img_1, img_2, img_3]).astype(np.uint8)
-        else:
-            image = img
-        image = PIL.Image.fromarray(image)
-
+            return ImageOps.equalize(image)
         return image
-
 
 class RandomGaussianNoise(torch.nn.Module):
     def __init__(self, var_limit=(10.0, 30.0), mean=0, per_channel=True, always_apply=False, p=0.5):
