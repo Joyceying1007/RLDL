@@ -199,6 +199,7 @@ def get_args_parser():
     # * Finetuning params
     parser.add_argument('--debug', default=False, action='store_true', help='turn on debug mode')
     parser.add_argument('--finetune', default='', help='finetune from checkpoint')
+    parser.add_argument('--pretrained_checkpoint', default='', type=str, help='local timm pretrained checkpoint path')
     parser.add_argument('--global_pool', action='store_true')
     parser.set_defaults(global_pool=True)
     parser.add_argument('--cls_token', action='store_false', dest='global_pool', help='Use class token instead of global pool for classification')
@@ -207,7 +208,7 @@ def get_args_parser():
     parser.add_argument('--data_path', default='/datasets01/imagenet_full_size/061417/', type=str, help='dataset path')
     parser.add_argument('--nb_classes', default=1000, type=int, help='number of the classification types')
 
-    parser.add_argument('--output_dir', default='./output_dir', help='path where to save, empty for no saving')
+    parser.add_argument('--output_dir', default='', help='path where to save, empty for automatic default')
     parser.add_argument('--log_dir', default='./output_dir', help='path where to tensorboard log')
     parser.add_argument('--device', default='cuda', help='device to use for training / testing')
     parser.add_argument('--seed', default=0, type=int)
@@ -387,19 +388,31 @@ def main(args):
     num_class = len(torch.arange(START_AGE, END_AGE, step=args.age_bin))  # (END_AGE - START_AGE) // AGE_BIN_SIZE
     model = RegModel(args.backbone, num_class=num_class, img_size=args.input_size, age_bin=args.age_bin, embedding_dim=args.embedding_dim, dropout=args.drop_path)
 
+    checkpoint_model = None
     if args.finetune and not args.eval:
         checkpoint = torch.load(args.finetune, map_location='cpu')
         print("Load mae pretrained checkpoint from: %s" % args.finetune)
         checkpoint_model = checkpoint['model']
-    else:
+    elif not args.resume:
         print('load ssl pretrained model!!!')
-        checkpoint = timm.create_model(args.backbone, pretrained=not args.debug)
+        if args.pretrained_checkpoint:
+            checkpoint = timm.create_model(
+                args.backbone,
+                pretrained=False,
+                checkpoint_path=args.pretrained_checkpoint
+            )
+        else:
+            checkpoint = timm.create_model(
+                args.backbone,
+                pretrained=not args.debug
+            )
         checkpoint_model = checkpoint.state_dict()
 
-    interpolate_pos_embed(model, checkpoint_model) 
+    if checkpoint_model is not None:
+        interpolate_pos_embed(model, checkpoint_model) 
 
-    # load pre-trained model
-    msg = model.load_state_dict(checkpoint_model, strict=False)
+        # load pre-trained model
+        msg = model.load_state_dict(checkpoint_model, strict=False)
 
     model.to(device)
     model_without_ddp = model
@@ -441,7 +454,7 @@ def main(args):
     misc.load_model(args=args, model_without_ddp=model_without_ddp, optimizer=optimizer, loss_scaler=loss_scaler)
 
     runs_name = f'mae-pretrained-{args.backbone}-cascade-reg-bz-{eff_batch_size}-align'
-    args.output_dir = 'runs/baselines/regression_align/mae-pretrained'
+    default_output_dir = os.path.join('runs/baselines/regression_align/mae-pretrained', runs_name)
 
     if not args.debug and not args.eval:
         wandb.init(name=runs_name,
@@ -454,9 +467,10 @@ def main(args):
     if not args.debug:
         if os.path.exists(args.resume):
             args.output_dir = os.path.dirname(args.resume)
-        else:
-            args.output_dir = os.path.join(args.output_dir, runs_name)
-            os.makedirs(args.output_dir, exist_ok=True)
+        elif not args.output_dir:
+            args.output_dir = default_output_dir
+
+        os.makedirs(args.output_dir, exist_ok=True)
 
         file = open(os.path.join(args.output_dir, "config_file.yml"), "w")
         yaml.dump(args.__dict__, file)

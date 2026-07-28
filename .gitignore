@@ -15,3 +15,6 @@ results/
 eid_age.csv
 output_dir/
 data/*.csv
+pretrained/
+wandb/
+*.safetensors
